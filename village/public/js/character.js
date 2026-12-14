@@ -86,11 +86,12 @@ export class Character {
     // 頭
     const head = new THREE.Group(); head.position.y = 0.8; torso.add(head); this.head = head;
     mesh(G.head, skin, [0, 0, 0], null, head);
+    this.eyes = [];
     [-1, 1].forEach((s) => {
       mesh(G.ball, skin, [0.35 * s, -0.02, 0], [0.06, 0.09, 0.06], head);
       const eye = mesh(G.eye, mat('#2a1d1a', 0.25), [0.13 * s, 0.0, 0.31], [0.05, 0.068, 0.035], head);
-      eye.rotation.y = 0.35 * s;
-      mesh(G.eye, mat('#ffffff', 0.2, { emissive: '#ffffff', emissiveIntensity: 0.6 }), [0.13 * s + 0.017, 0.028, 0.34], [0.017, 0.02, 0.01], head);
+      eye.rotation.y = 0.35 * s; this.eyes.push(eye);
+      const hl = mesh(G.eye, mat('#ffffff', 0.2, { emissive: '#ffffff', emissiveIntensity: 0.6 }), [0.13 * s + 0.017, 0.028, 0.34], [0.017, 0.02, 0.01], head); this.eyes.push(hl);
       const blush = mesh(G.circle, mat('#ff8a8a', 0.9, { transparent: true, opacity: 0.45 }), [0.2 * s, -0.08, 0.282], 0.05, head);
       blush.rotation.y = 0.62 * s; blush.castShadow = false;
     });
@@ -161,6 +162,11 @@ export class Character {
   playAction() { this.action = 1; }
 
   update(dt, speed, airborne = false) {
+    // 眨眼
+    this.blinkT = (this.blinkT ?? Math.random() * 3) - dt;
+    if (this.blinkT < -0.13) this.blinkT = 2.2 + Math.random() * 3;
+    const open = this.blinkT < 0 ? 0.12 : 1;
+    this.eyes.forEach((e, i) => { e.scale.y = (i % 2 ? 0.02 : 0.068) * open; });
     this.speed += (speed - this.speed) * Math.min(1, dt * 10);
     const s = this.speed;
     this.phase += dt * (4 + s * 1.6);

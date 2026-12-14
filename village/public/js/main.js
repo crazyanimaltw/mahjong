@@ -6,6 +6,7 @@ import { createWorld, heightAt, SEA_LEVEL } from './world.js';
 import { Character, SKINS, HAIR_COLORS, CLOTHES, HAIR_STYLES, HATS, OUTFITS, randomAppearance } from './character.js';
 import { buildPlot } from './crops.js';
 import { createBuilding, createGhost } from './buildings.js';
+import { createPost, Particles } from './effects.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -24,9 +25,11 @@ document.body.insertBefore(labels.domElement, $('creator'));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.1, 2000);
 const world = createWorld(scene);
+const post = createPost(renderer, scene, camera);
+const particles = new Particles(scene);
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); labels.setSize(innerWidth, innerHeight); post.setSize(innerWidth, innerHeight);
 });
 
 // ---------- 狀態 ----------
@@ -138,11 +141,11 @@ function handle(m) {
       break;
     }
     case 'plot': st.world.plots[m.key] = m.plot; plotVisual(m.key); break;
-    case 'building': addBuilding(m.b); break;
+    case 'building': { addBuilding(m.b); const [x, z] = S.buildingCenter(m.b), f = S.footprint(m.b.type, m.b.rot); particles.poof(new THREE.Vector3(x, 0, z), Math.max(f.w, f.d) * S.TILE / 2); break; }
     case 'unbuild': removeBuilding(m.id); break;
     case 'inv': st.inv = m.inv; refreshInv(); break;
     case 'toast': toast(m.text, m.bad); break;
-    case 'fx': fx(m.icon, m.x, 1.2, m.z); break;
+    case 'fx': { fx(m.icon, m.x, 1.2, m.z); const crop = Object.keys(S.CROPS).find((k) => S.CROPS[k].icon === m.icon); particles.harvest(new THREE.Vector3(m.x, 0.4, m.z), crop); break; }
   }
 }
 
@@ -331,7 +334,11 @@ function clickWorld(e) {
   if (st.tool === 'plant') msg.crop = st.seed;
   send(msg);
   const icon = { till: '⛏️', plant: S.CROPS[st.seed].icon, water: '💦', harvest: '' }[st.tool];
-  if (icon && Math.hypot(cx - me.x, cz - me.z) <= S.ACTION_RANGE) fx(icon, cx, 0.8, cz);
+  if (icon && Math.hypot(cx - me.x, cz - me.z) <= S.ACTION_RANGE) {
+    fx(icon, cx, 0.8, cz);
+    if (st.tool === 'water') particles.splash(new THREE.Vector3(cx, 0.25, cz));
+    if (st.tool === 'till') for (let i = 0; i < 6; i++) particles.dust(new THREE.Vector3(cx + (Math.random() - 0.5), 0.15, cz + (Math.random() - 0.5)));
+  }
 }
 
 // ---------- 游標與建造預覽 ----------
@@ -521,7 +528,8 @@ async function startGame() {
 
 // ---------- 主迴圈 ----------
 const clock = new THREE.Clock();
-let acc = 0, mmT = 0;
+let acc = 0, mmT = 0, smokeT = 0, dustT = 0;
+const tmpV = new THREE.Vector3();
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   let focus;
@@ -540,8 +548,17 @@ function frame() {
     mmT += dt; if (mmT > 0.15) { mmT = 0; drawMinimap(); }
     if (menuFor && !st.players.has(menuFor)) hideMenu();
   }
+  // 作物隨風擺動
+  for (const [k, v] of plotMeshes) { const c = v.mesh.userData.cropGroup; if (c) { const p = v.mesh.position; c.rotation.z = Math.sin(t * 1.6 + p.x * 0.4 + p.z * 0.2) * 0.04; c.rotation.x = Math.cos(t * 1.2 + p.x * 0.3) * 0.03; } }
+  // 煙囪冒煙
+  smokeT += dt;
+  if (smokeT > 0.45) { smokeT = 0; for (const g of bMeshes.values()) { const c = g.getObjectByName('chimney'); if (c) particles.smoke(c.getWorldPosition(tmpV)); } }
+  // 走路揚起塵土
+  dustT += dt;
+  if (dustT > 0.2 && st.mode === 'play') { dustT = 0; for (const r of st.players.values()) { const p = r.char.root.position; if (r.char.speed > 2 && p.y - heightAt(p.x, p.z) < 0.1) particles.dust(tmpV.set(p.x, p.y + 0.1, p.z)); } }
+  particles.update(dt);
   world.update(t, focus, camera);
-  renderer.render(scene, camera);
+  post.render();
   labels.render(scene, camera);
   requestAnimationFrame(frame);
 }
@@ -553,5 +570,5 @@ requestAnimationFrame(() => { frame(); $('loading').style.opacity = 0; setTimeou
 
 // 方便測試 / 截圖用
 window.game = {
-  st, me, cam, camera, setTool, send, toast, showMenu,
+  st, me, cam, camera, scene, heightAt, setTool, send, toast, showMenu,
   screenOf(name) { const r = [...st.players.values()].find((p) => p.name === name); if (!r) return null; const v = r.char.root.position.clone(); v.y += 1.2; v.project(camera); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, id: r.id }; }, get ap() { return ap; }, set ap(v) { ap = v; renderCreator(); } };

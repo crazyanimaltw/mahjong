@@ -72,6 +72,7 @@ function cottage(b) {
   // 煙囪
   box(g, 0.7, 2.0, 0.7, M('#ffffff', { map: texClone(stone(), 0.6, 1) }), W * 0.28, 0.45 + H + RH * 0.65, -D * 0.22);
   box(g, 0.85, 0.15, 0.85, M('#5a5550'), W * 0.28, 0.45 + H + RH * 0.65 + 1.05, -D * 0.22);
+  const smokeAt = new THREE.Object3D(); smokeAt.name = 'chimney'; smokeAt.position.set(W * 0.28, 0.45 + H + RH * 0.65 + 1.25, -D * 0.22); g.add(smokeAt);
   // 門
   const fz = D / 2 + 0.02;
   box(g, 1.25, 2.05, 0.12, M('#f7f2e8'), 0, 0.45 + 1.02, fz);

@@ -69,7 +69,7 @@ function makeSky() {
     fragmentShader: `uniform vec3 zenith, horizon, bottom, sunDir, sunCol; varying vec3 vDir;
       void main(){ vec3 d = normalize(vDir); float h = d.y;
         vec3 c = mix(horizon, zenith, pow(clamp(h,0.0,1.0), 0.5));
-        c = mix(c, bottom, smoothstep(0.0, -0.2, h));
+        c = mix(c, bottom, (1.0 - smoothstep(-0.2, 0.0, h)));
         float s = max(dot(d, sunDir), 0.0);
         c += sunCol * (pow(s, 1200.0) * 6.0 + pow(s, 60.0) * 0.5 + pow(s, 6.0) * 0.18);
         gl_FragColor = vec4(c, 1.0);
@@ -174,7 +174,7 @@ export function makeTree(kind, r, apples = false) {
 function makeGrass(count, accept) {
   const blade = () => {
     const g = new THREE.BufferGeometry();
-    const w = 0.045, h = 1;
+    const w = 0.03, h = 1;
     const v = [-w, 0, 0, w, 0, 0, -w * 0.6, h * 0.5, 0, w * 0.6, h * 0.5, 0, 0, h, 0];
     g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
@@ -183,7 +183,7 @@ function makeGrass(count, accept) {
     return g;
   };
   const parts = [];
-  for (let i = 0; i < 4; i++) { const b = blade(); b.scale(1, 0.75 + (i % 2) * 0.35, 1); b.rotateZ((i - 1.5) * 0.22); b.rotateY(i * 1.4); b.translate((i % 2 - 0.5) * 0.1, 0, (i > 1 ? 0.06 : -0.06)); parts.push(b); }
+  for (let i = 0; i < 6; i++) { const b = blade(); b.scale(1, 0.7 + ((i * 7) % 5) * 0.12, 1); b.rotateZ((i - 2.5) * 0.17); b.rotateY(i * 1.05); b.translate(Math.cos(i * 2.1) * 0.08, 0, Math.sin(i * 2.1) * 0.08); parts.push(b); }
   const geo = mergeGeometries(parts);
   const uTime = { value: 0 };
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -204,7 +204,7 @@ function makeGrass(count, accept) {
     const x = (r() - 0.5) * 190, z = (r() - 0.5) * 190;
     const h = heightAt(x, z);
     if (!accept(x, z, h, r)) continue;
-    const s = 0.2 + r() * 0.24 * (0.6 + fbm(x * 0.1, z * 0.1, 2));
+    const s = 0.17 + r() * 0.2 * (0.6 + fbm(x * 0.1, z * 0.1, 2));
     q.setFromEuler(e.set(0, r() * 6.28, 0));
     m4.compose(new THREE.Vector3(x, h - 0.02, z), q, new THREE.Vector3(1 + r() * 0.4, s, 1 + r() * 0.4));
     mesh.setMatrixAt(n, m4);
@@ -258,6 +258,42 @@ function makeClouds() {
   return g;
 }
 
+// 海岸浪花：沿著海岸線的一圈，白色泡沫一波波往岸上推
+function makeFoam() {
+  const N = 900, inner = 2.5, outer = 5, pos = [], uv = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+    let r = 40; while (r < 140 && heightAt(cx * r, cz * r) > SEA_LEVEL) r += 0.2;
+    pos.push(cx * (r - inner), SEA_LEVEL + 0.03, cz * (r - inner), cx * (r + outer), SEA_LEVEL + 0.03, cz * (r + outer));
+    uv.push(i / N * 140, -inner, i / N * 140, outer);
+    if (i < N) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, ...THREE.UniformsLib.fog },
+    vertexShader: `varying vec2 vUv; #include <fog_pars_vertex>
+      void main(){ vUv = uv; vec4 mvPosition = modelViewMatrix * vec4(position,1.0); gl_Position = projectionMatrix * mvPosition; #include <fog_vertex> }`.replace(/#include <(\w+)>/g, '\n#include <$1>\n'),
+    fragmentShader: `uniform float uTime; varying vec2 vUv; #include <fog_pars_fragment>
+      void main(){
+        float d = vUv.y; float s = vUv.x;
+        float wob = sin(s * 1.7 + uTime * 0.7) * 0.25 + sin(s * 4.3 - uTime) * 0.12;
+        float shore = (1.0 - smoothstep(0.0, 1.6, d + wob * 0.6)) * smoothstep(-2.5, -0.2, d);
+        float ph = fract(d * 0.32 + uTime * 0.22 + wob * 0.15);
+        float band = smoothstep(0.0, 0.07, ph) * (1.0 - smoothstep(0.07, 0.22, ph)) * (1.0 - smoothstep(0.5, 5.0, d)) * step(0.0, d);
+        float a = max(shore * 0.9, band * 0.7) * (0.75 + 0.25 * sin(s * 9.0 + d * 3.0));
+        gl_FragColor = vec4(vec3(1.0), a);
+        #include <fog_fragment>
+      }`.replace(/#include <(\w+)>/g, '\n#include <$1>\n'),
+  });
+  const m = new THREE.Mesh(g, mat); m.renderOrder = 2;
+  m.userData.tick = (t) => { mat.uniforms.uTime.value = t; };
+  return m;
+}
+
 // 漂浮的光點（花粉）
 function makePollen() {
   const n = 260, p = new Float32Array(n * 3), r = rand(8);
@@ -286,6 +322,7 @@ export function createWorld(scene) {
 
   const terrain = makeTerrain(); scene.add(terrain);
   const sea = makeSea(); scene.add(sea);
+  const foam = makeFoam(); scene.add(foam);
 
   // 樹木與石頭
   const obstacles = [], r = rand(2024), nature = new THREE.Group(); scene.add(nature);
@@ -316,7 +353,7 @@ export function createWorld(scene) {
 
   const farmZone = (x, z) => x > -6.5 && x < 16.5 && z > 2.5 && z < 21;
   const inland = (x, z) => coastAt(x, z) - Math.hypot(x, z) > 13;
-  const grass = makeGrass(42000, (x, z, h, rr) => inland(x, z) && h < 11 && pathDist(x, z) > 1.25 && !farmZone(x, z) && !(Math.hypot(x + 1.5, z + 3) < 5) && rr() < 0.85);
+  const grass = makeGrass(50000, (x, z, h, rr) => inland(x, z) && h < 11 && pathDist(x, z) > 1.25 && !farmZone(x, z) && !(Math.hypot(x + 1.5, z + 3) < 5) && rr() < 0.85);
   scene.add(grass);
   scene.add(makeFlowers(1800, (x, z, h) => inland(x, z) && h < 8 && pathDist(x, z) > 1.6 && !farmZone(x, z) && Math.hypot(x, z) > 14));
   const clouds = makeClouds(); scene.add(clouds);
@@ -333,7 +370,7 @@ export function createWorld(scene) {
     terrain, obstacles, sun, hideGrassRect,
     update(t, focus, camera) {
       grass.userData.uTime.value = t;
-      sea.userData.tick(t); pollen.userData.tick(t);
+      sea.userData.tick(t); pollen.userData.tick(t); foam.userData.tick(t);
       clouds.children.forEach((c, i) => { c.position.x += 0.012 * (1 + (i % 3) * 0.3); if (c.position.x > 340) c.position.x = -340; });
       sky.position.copy(camera.position);
       pollen.position.x = focus.x; pollen.position.z = focus.z;
