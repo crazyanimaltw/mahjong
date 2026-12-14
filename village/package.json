@@ -1,0 +1,15 @@
+{
+  "name": "village-online",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "多人連線 3D 田園小鎮：蓋房子、種菜、自訂角色、玩家互動",
+  "scripts": {
+    "start": "node server.js",
+    "bots": "node tools/bots.js"
+  },
+  "dependencies": {
+    "three": "^0.170.0",
+    "ws": "^8.18.0"
+  }
+}
